@@ -18,16 +18,18 @@ export default {
       if (ration) {
         stmt = env.DB.prepare("SELECT * FROM records WHERE ration_no = ? LIMIT 50").bind(ration);
       } else if (q) {
-        const t = q.split(/\s+/);
         let sql = "SELECT * FROM records WHERE 1=1";
         let p = [];
         if (gov !== "ALL") { sql += " AND gov = ?"; p.push(gov); }
         if (/^\d+$/.test(q)) {
           sql += " AND ration_no LIKE ?"; p.push(`${q}%`);
         } else {
-          if (t[0]) { sql += " AND first_name LIKE ?"; p.push(`${t[0]}%`); }
-          if (t[1]) { sql += " AND father_name LIKE ?"; p.push(`${t[1]}%`); }
-          if (t[2]) { sql += " AND grand_name LIKE ?"; p.push(`${t[2]}%`); }
+          // البحث في عمود full_name لجميع أجزاء الاسم
+          const words = q.split(/\s+/);
+          for (const w of words) {
+            sql += " AND full_name LIKE ?";
+            p.push(`%${w}%`);
+          }
         }
         stmt = env.DB.prepare(sql + " LIMIT 50").bind(...p);
       } else {
