@@ -7,3 +7,7 @@ binding = "DB"
 database_name = "aloshte-db"
 database_id = "e3c7a12f-976b-4729-880e-75e9b5c3b642"
 
+[[d1_databases]]
+binding = "DB2"
+database_name = "aloshte-db-2"
+database_id = "b1cbfb0c-4ad8-4224-8758-8c00357690a9"
