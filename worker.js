@@ -16,7 +16,11 @@ export default {
     try {
       let stmt;
       if (ration) {
-        stmt = env.DB.prepare("SELECT * FROM records WHERE ration_no = ? LIMIT 50").bind(ration);
+        if (gov && gov !== "ALL") {
+          stmt = env.DB.prepare("SELECT * FROM records WHERE ration_no = ? AND gov = ? ORDER BY CAST(seq_no AS INTEGER) ASC LIMIT 50").bind(ration, gov);
+        } else {
+          stmt = env.DB.prepare("SELECT * FROM records WHERE ration_no = ? ORDER BY CAST(seq_no AS INTEGER) ASC LIMIT 50").bind(ration);
+        }
       } else if (q) {
         let sql = "SELECT * FROM records WHERE 1=1";
         let p = [];
@@ -24,7 +28,6 @@ export default {
         if (/^\d+$/.test(q)) {
           sql += " AND ration_no LIKE ?"; p.push(`${q}%`);
         } else {
-          // البحث في عمود full_name لجميع أجزاء الاسم
           const words = q.split(/\s+/);
           for (const w of words) {
             sql += " AND full_name LIKE ?";
@@ -33,9 +36,7 @@ export default {
         }
         stmt = env.DB.prepare(sql + " LIMIT 50").bind(...p);
       } else {
-        stmt = gov !== "ALL"
-          ? env.DB.prepare("SELECT * FROM records WHERE gov = ? LIMIT 20").bind(gov)
-          : env.DB.prepare("SELECT * FROM records LIMIT 20");
+        return new Response(JSON.stringify({ success: true, data: [] }), { headers: h });
       }
       const { results } = await stmt.all();
       return new Response(JSON.stringify({ success: true, data: results }), { headers: h });
