@@ -12,15 +12,17 @@ export default {
     const gov = u.searchParams.get("gov") || "ALL";
     const q = (u.searchParams.get("q") || "").trim();
     const ration = (u.searchParams.get("ration") || "").trim();
+    const rc = (u.searchParams.get("rc") || "").trim();
 
     try {
       let stmt;
       if (ration) {
-        if (gov && gov !== "ALL") {
-          stmt = env.DB.prepare("SELECT * FROM records WHERE ration_no = ? AND gov = ? ORDER BY CAST(seq_no AS INTEGER) ASC LIMIT 50").bind(ration, gov);
-        } else {
-          stmt = env.DB.prepare("SELECT * FROM records WHERE ration_no = ? ORDER BY CAST(seq_no AS INTEGER) ASC LIMIT 50").bind(ration);
-        }
+        let sql = "SELECT * FROM records WHERE ration_no = ?";
+        let p = [ration];
+        if (gov && gov !== "ALL") { sql += " AND gov = ?"; p.push(gov); }
+        if (rc) { sql += " AND rc_no = ?"; p.push(rc); }
+        sql += " ORDER BY CAST(seq_no AS INTEGER) ASC LIMIT 50";
+        stmt = env.DB.prepare(sql).bind(...p);
       } else if (q) {
         let sql = "SELECT * FROM records WHERE 1=1";
         let p = [];
