@@ -24,19 +24,19 @@ export default {
 
     try {
       if (ration) {
-        let sql = "SELECT * FROM records WHERE ration_no = ?";
+        let sql = "SELECT * FROM records WHERE TRIM(ration_no) = ?";
         let p = [ration];
-        if (gov && gov !== "ALL") { sql += " AND gov = ?"; p.push(gov); }
-        if (rc) { sql += " AND rc_no = ?"; p.push(rc); }
+        if (gov && gov !== "ALL") { sql += " AND TRIM(gov) = ?"; p.push(gov); }
+        if (rc) { sql += " AND (TRIM(rc_no) = ? OR CAST(rc_no AS INTEGER) = ?)"; p.push(rc, parseInt(rc) || 0); }
         const results = await queryAll(sql + " LIMIT 50", p);
         results.sort((a, b) => (parseInt(a.seq_no) || 0) - (parseInt(b.seq_no) || 0));
         return new Response(JSON.stringify({ success: true, data: results }), { headers: h });
       }
 
       if (q) {
-        let sql = "SELECT DISTINCT gov, ration_no, rc_no FROM records WHERE 1=1";
+        let sql = "SELECT * FROM records WHERE 1=1";
         let p = [];
-        if (gov !== "ALL") { sql += " AND gov = ?"; p.push(gov); }
+        if (gov !== "ALL") { sql += " AND TRIM(gov) = ?"; p.push(gov); }
         if (/^\d+$/.test(q)) {
           sql += " AND ration_no LIKE ?"; p.push(`${q}%`);
         } else {
@@ -46,28 +46,8 @@ export default {
             p.push(`%${w}%`);
           }
         }
-        const matches = await queryAll(sql + " LIMIT 10", p);
-        if (!matches.length) {
-          return new Response(JSON.stringify({ success: true, data: [] }), { headers: h });
-        }
-
-        // جلب جميع أفراد كل عائلة مطابقة ودمجهم معاً مرتبين بالتسلسل
-        const seen = new Set();
-        let merged = [];
-        for (const m of matches) {
-          const key = `${m.gov}_${m.rc_no}_${m.ration_no}`;
-          if (seen.has(key)) continue;
-          seen.add(key);
-
-          let famSql = "SELECT * FROM records WHERE gov = ? AND ration_no = ?";
-          let famP = [m.gov, m.ration_no];
-          if (m.rc_no) { famSql += " AND rc_no = ?"; famP.push(m.rc_no); }
-          const members = await queryAll(famSql + " LIMIT 30", famP);
-          members.sort((a, b) => (parseInt(a.seq_no) || 0) - (parseInt(b.seq_no) || 0));
-          merged.push(...members);
-        }
-
-        return new Response(JSON.stringify({ success: true, data: merged }), { headers: h });
+        const results = await queryAll(sql + " LIMIT 50", p);
+        return new Response(JSON.stringify({ success: true, data: results }), { headers: h });
       }
 
       return new Response(JSON.stringify({ success: true, data: [] }), { headers: h });
