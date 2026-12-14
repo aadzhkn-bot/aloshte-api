@@ -14,18 +14,28 @@ export default {
     const ration = (u.searchParams.get("ration") || "").trim();
     const rc = (u.searchParams.get("rc") || "").trim();
 
-    try {
-      let sql = "";
-      let p = [];
+    const dbs = [env.DB, env.DB2].filter(Boolean);
+    const queryAll = async (sql, p) => {
+      const res = await Promise.all(
+        dbs.map(db => db.prepare(sql).bind(...p).all().catch(() => ({ results: [] })))
+      );
+      return res.flatMap(r => r.results || []);
+    };
 
+    try {
       if (ration) {
-        sql = "SELECT * FROM records WHERE ration_no = ?";
-        p = [ration];
+        let sql = "SELECT * FROM records WHERE ration_no = ?";
+        let p = [ration];
         if (gov && gov !== "ALL") { sql += " AND gov = ?"; p.push(gov); }
         if (rc) { sql += " AND rc_no = ?"; p.push(rc); }
-        sql += " ORDER BY CAST(seq_no AS INTEGER) ASC LIMIT 50";
-      } else if (q) {
-        sql = "SELECT * FROM records WHERE 1=1";
+        const results = await queryAll(sql + " LIMIT 50", p);
+        results.sort((a, b) => (parseInt(a.seq_no) || 0) - (parseInt(b.seq_no) || 0));
+        return new Response(JSON.stringify({ success: true, data: results }), { headers: h });
+      }
+
+      if (q) {
+        let sql = "SELECT DISTINCT gov, ration_no, rc_no FROM records WHERE 1=1";
+        let p = [];
         if (gov !== "ALL") { sql += " AND gov = ?"; p.push(gov); }
         if (/^\d+$/.test(q)) {
           sql += " AND ration_no LIKE ?"; p.push(`${q}%`);
@@ -36,22 +46,31 @@ export default {
             p.push(`%${w}%`);
           }
         }
-        sql += " LIMIT 50";
-      } else {
-        return new Response(JSON.stringify({ success: true, data: [] }), { headers: h });
+        const matches = await queryAll(sql + " LIMIT 10", p);
+        if (!matches.length) {
+          return new Response(JSON.stringify({ success: true, data: [] }), { headers: h });
+        }
+
+        // جلب جميع أفراد كل عائلة مطابقة ودمجهم معاً مرتبين بالتسلسل
+        const seen = new Set();
+        let merged = [];
+        for (const m of matches) {
+          const key = `${m.gov}_${m.rc_no}_${m.ration_no}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+
+          let famSql = "SELECT * FROM records WHERE gov = ? AND ration_no = ?";
+          let famP = [m.gov, m.ration_no];
+          if (m.rc_no) { famSql += " AND rc_no = ?"; famP.push(m.rc_no); }
+          const members = await queryAll(famSql + " LIMIT 30", famP);
+          members.sort((a, b) => (parseInt(a.seq_no) || 0) - (parseInt(b.seq_no) || 0));
+          merged.push(...members);
+        }
+
+        return new Response(JSON.stringify({ success: true, data: merged }), { headers: h });
       }
 
-      const dbs = [env.DB, env.DB2].filter(Boolean);
-      const responses = await Promise.all(
-        dbs.map(db => db.prepare(sql).bind(...p).all().catch(() => ({ results: [] })))
-      );
-
-      let results = responses.flatMap(r => r.results || []);
-      if (ration) {
-        results.sort((a, b) => (parseInt(a.seq_no) || 0) - (parseInt(b.seq_no) || 0));
-      }
-
-      return new Response(JSON.stringify({ success: true, data: results.slice(0, 50) }), { headers: h });
+      return new Response(JSON.stringify({ success: true, data: [] }), { headers: h });
     } catch (e) {
       return new Response(JSON.stringify({ success: false, error: e.message }), { status: 500, headers: h });
     }
