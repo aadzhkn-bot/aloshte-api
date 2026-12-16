@@ -1,56 +1,68 @@
 export default {
   async fetch(request, env) {
+    const u = new URL(request.url);
     const h = {
       "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "GET, OPTIONS",
+      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type",
       "Content-Type": "application/json; charset=UTF-8"
     };
     if (request.method === "OPTIONS") return new Response(null, { headers: h });
 
-    const u = new URL(request.url);
+    const dbs = [env.DB, env.DB2].filter(Boolean);
+    if (!dbs.length) return new Response(JSON.stringify({ success: false, data: [] }), { headers: h });
+
     const gov = (u.searchParams.get("gov") || "ALL").trim();
     const q = (u.searchParams.get("q") || "").trim();
     const ration = (u.searchParams.get("ration") || "").trim();
+    const rc = (u.searchParams.get("rc") || "").trim();
+    let allResults = [];
+    for (const db of dbs) {
+      const { results: tables } = await db.prepare(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name != 'app_settings'"
+      ).all().catch(() => ({ results: [] }));
 
-    const dbs = [env.DB, env.DB2].filter(Boolean);
-    const queryAll = async (sql, p) => {
-      const res = await Promise.all(
-        dbs.map(db => db.prepare(sql).bind(...p).all().catch(() => ({ results: [] })))
-      );
-      return res.flatMap(r => r.results || []);
-    };
-
-    try {
-      if (ration) {
-        let sql = "SELECT * FROM records WHERE ration_no = ?";
-        let p = [ration];
-        if (gov && gov !== "ALL") { sql += " AND gov = ?"; p.push(gov); }
-        const results = await queryAll(sql + " LIMIT 50", p);
-        results.sort((a, b) => (parseInt(a.seq_no) || 0) - (parseInt(b.seq_no) || 0));
-        return new Response(JSON.stringify({ success: true, data: results }), { headers: h });
-      }
-
-      if (q) {
-        let sql = "SELECT * FROM records WHERE 1=1";
-        let p = [];
-        if (gov !== "ALL") { sql += " AND gov = ?"; p.push(gov); }
-        if (/^\d+$/.test(q)) {
-          sql += " AND ration_no LIKE ?"; p.push(`${q}%`);
-        } else {
-          const words = q.split(/\s+/);
-          for (const w of words) {
-            sql += " AND full_name LIKE ?";
-            p.push(`%${w}%`);
+      for (const t of (tables || [])) {
+        const tbl = t.name;
+        if (ration) {
+          let sql = `SELECT * FROM "${tbl}" WHERE ration_no = ?`;
+          const params = [ration];
+          if (gov && gov !== "ALL") { sql += " AND gov = ?"; params.push(gov); }
+          if (rc) { sql += " AND rc_no = ?"; params.push(rc); }
+          sql += " LIMIT 100";
+          const { results } = await db.prepare(sql).bind(...params).all().catch(() => ({ results: [] }));
+          if (results && results.length) allResults.push(...results);
+          continue;
+        }
+        if (q) {
+          const conditions = [];
+          const params = [];
+          if (gov && gov !== "ALL") { conditions.push("gov = ?"); params.push(gov); }
+          if (/^\d+$/.test(q)) {
+            conditions.push("(ration_no LIKE ? OR rc_no = ?)");
+            params.push(q + "%", q);
+          } else if (/^\d+\s+\d+$/.test(q)) {
+            const parts = q.split(/\s+/);
+            conditions.push("(ration_no LIKE ? AND rc_no = ?)");
+            params.push(parts[0] + "%", parts[1]);
+          } else {
+            const normCol = "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(full_name, 'أ', 'ا'), 'إ', 'ا'), 'آ', 'ا'), 'ة', 'ه'), 'ى', 'ي')";
+            q.replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').split(/\s+/).filter(Boolean).forEach(w => {
+              conditions.push(`${normCol} LIKE ?`);
+              params.push("%" + w + "%");
+            });
+          }
+          const whereClause = conditions.length ? "WHERE " + conditions.join(" AND ") : "";
+          const { results } = await db.prepare(`SELECT * FROM "${tbl}" ${whereClause} LIMIT 150`).bind(...params).all().catch(() => ({ results: [] }));
+          if (results && results.length) {
+            allResults.push(...results);
+            if (allResults.length >= 150) break;
           }
         }
-        const results = await queryAll(sql + " LIMIT 50", p);
-        return new Response(JSON.stringify({ success: true, data: results }), { headers: h });
       }
-
-      return new Response(JSON.stringify({ success: true, data: [] }), { headers: h });
-    } catch (e) {
-      return new Response(JSON.stringify({ success: false, error: e.message }), { status: 500, headers: h });
+      if (allResults.length >= 150) break;
     }
+
+    return new Response(JSON.stringify({ success: true, data: allResults.slice(0, 150) }), { headers: h });
   }
 };
