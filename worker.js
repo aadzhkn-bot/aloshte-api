@@ -49,20 +49,24 @@ export default {
       return new Response(JSON.stringify({ success: true, data }), { headers: h });
     }
 
-    const words = q.split(/\s+/).filter(Boolean);
-    const ftsQuery = words.map(w => {
-      const base = w.replace(/[أإآا]/g, 'ا');
-      if (base.startsWith('ا')) {
-        const rest = base.slice(1);
-        return `("ا${rest}"* OR "أ${rest}"* OR "إ${rest}"*)`;
-      }
-      return `"${w}"*`;
-    }).join(" AND ");
+    const cleanQ = q.replace(/["'*()]/g, ' ').trim();
+    const words = cleanQ.split(/\s+/).filter(Boolean);
 
+    const simpleFts = words.map(w => `"${w}"*`).join(" AND ");
     let sql = "SELECT c.* FROM citizens c JOIN citizens_fts f ON c.rowid = f.rowid WHERE citizens_fts MATCH ?";
-    const p = [ftsQuery];
+    const p = [simpleFts];
     if (gov && gov !== "ALL") { sql += " AND c.gov = ?"; p.push(gov); }
-    const data = await queryAll(sql + " LIMIT 100", p);
+    let data = await queryAll(sql + " LIMIT 60", p);
+
+    if (!data.length && /(^|\s)[اأإ]/.test(cleanQ)) {
+      const altQ = cleanQ.replace(/(^|\s)ا/g, '$1أ');
+      const altFts = altQ.split(/\s+/).filter(Boolean).map(w => `"${w}"*`).join(" AND ");
+      const p2 = [altFts];
+      let sql2 = "SELECT c.* FROM citizens c JOIN citizens_fts f ON c.rowid = f.rowid WHERE citizens_fts MATCH ?";
+      if (gov && gov !== "ALL") { sql2 += " AND c.gov = ?"; p2.push(gov); }
+      data = await queryAll(sql2 + " LIMIT 60", p2);
+    }
+
     return new Response(JSON.stringify({ success: true, data }), { headers: h });
   }
 };
